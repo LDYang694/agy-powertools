@@ -248,3 +248,40 @@ test('ProgressOrb maps live phases and tool kinds to distinct orb modes and pres
   assert.equal(rafCalls, 0);
   effectCleanup?.();
 });
+
+test('progressOrb option controls whether ProgressOrb is rendered while preserving text status', () => {
+  const findByType = (node, fn) => {
+    if (!node || typeof node !== 'object') return null;
+    if (node.type === fn) return node;
+    for (const c of Array.isArray(node.children) ? node.children : [node.children]) {
+      const hit = findByType(c, fn);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const collectText = node => typeof node === 'string' ? node : Array.isArray(node) ? node.map(collectText).join(' ') : (node && typeof node === 'object' ? collectText(node.children) : '');
+  const renderWithOrb = progressOrb => {
+    const R = { createElement: (type, props, ...children) => ({ type, props: props || {}, children }), useSyncExternalStore: (_, snapshot) => snapshot() };
+    const context = vm.createContext({ React: R, dq: 'icon', document: { createElement: () => ({ dataset: {}, remove() {} }), head: { append() {} } } });
+    vm.runInContext(readFileSync(new URL('../lib/native-panels.js', import.meta.url), 'utf8'), context);
+    const panels = context.__agyPanels({
+      t: v => v,
+      options: () => ({ progress: true, progressOrb, language: 'zh-CN' }),
+      state: () => ({ conversationId: 'conv-orb-toggle', progress: { status: 'running', phase: 'background', toolCount: 2, elapsedMs: 54000 } }),
+      subscribe: () => () => {},
+      revision: () => 0
+    });
+    return { panels, tree: panels.Progress() };
+  };
+
+  const withOrb = renderWithOrb(true);
+  assert.ok(findByType(withOrb.tree, withOrb.panels.ProgressOrb));
+  assert.ok(collectText(withOrb.tree).includes('等待后台任务完成'));
+
+  const withoutOrb = renderWithOrb(false);
+  assert.equal(findByType(withoutOrb.tree, withoutOrb.panels.ProgressOrb), null);
+  const textWithoutOrb = collectText(withoutOrb.tree);
+  assert.ok(textWithoutOrb.includes('等待后台任务完成'));
+  assert.ok(textWithoutOrb.includes('工具调用 2'));
+  assert.ok(textWithoutOrb.includes('0:54'));
+});
